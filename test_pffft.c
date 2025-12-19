@@ -15,7 +15,7 @@
   clang -o test_pffft -DHAVE_FFTW -DHAVE_VECLIB -O3 -Wall -W pffft.c test_pffft.c fftpack.c -L/usr/local/lib -I/usr/local/include/ -lfftw3f -framework Accelerate
 
   on macos, with fftw3 and Intel MKL:
-  clang -o test_pffft -I /opt/intel/mkl/include -DHAVE_FFTW -DHAVE_VECLIB -DHAVE_MKL  -O3 -Wall -W pffft.c test_pffft.c fftpack.c -L/usr/local/lib -I/usr/local/include/ -lfftw3f -framework Accelerate /opt/intel/mkl/lib/libmkl_{intel_lp64,sequential,core}.a
+  clang -o test_pffft -I /opt/intel/mkl/include -DHAVE_FFTW -DHAVE_VECLIB -DHAVE_MKL  -O3 -Wall -W pffft.c test_pffft.c fftpack.c -L/opt/homebrew/lib -I/opt/homebrew/include/ -lfftw3f -framework Accelerate /opt/intel/mkl/lib/libmkl_{intel_lp64,sequential,core}.a
 
   on windows, with visual c++:
   cl /Ox -D_USE_MATH_DEFINES /arch:SSE test_pffft.c pffft.c fftpack.c
@@ -57,7 +57,7 @@
 
 #define MAX_OF(x,y) ((x)>(y)?(x):(y))
 
-double frand() {
+double frand(void) {
   return rand()/(double)RAND_MAX;
 }
 
@@ -76,8 +76,8 @@ float norm_inf_rel(float *v, float *w, int N) {
   float max_w = 0, max_diff = 0;
   int k;
   for (k=0; k < N; ++k) {
-    max_w = MAX_OF(max_w, fabs(w[k]));
-    max_diff = MAX_OF(max_diff, fabs(w[k] - v[k]));
+    max_w = MAX_OF(max_w, fabsf(w[k]));
+    max_diff = MAX_OF(max_diff, fabsf(w[k] - v[k]));
   }
   assert(max_w > 0);
   return max_diff / max_w;
@@ -88,7 +88,7 @@ size_t FFTPACK_IFAC_MAX_SIZE=25; // room for small factor decompositon of fftsiz
 /* compare results with the regular fftpack */
 void pffft_validate_N(int N, int cplx) {
   int Nfloat = N*(cplx?2:1);
-  int Nbytes = Nfloat * sizeof(float);
+  size_t Nbytes = (size_t)Nfloat * sizeof(float);
   float *ref, *ref2, *in, *out, *tmp, *tmp2, *scratch;
   PFFFT_Setup *s = NULL; 
   int pass;
@@ -118,8 +118,8 @@ void pffft_validate_N(int N, int cplx) {
       // compute forward transform with fftpack
       float *wrk = malloc(2*Nbytes+FFTPACK_IFAC_MAX_SIZE*sizeof(float));
       for (k=0; k < Nfloat; ++k) {
-        ref[k] = in[k] = frand()*2-1;
-        out[k] = 1e30;
+        ref[k] = in[k] = (float)frand()*2-1;
+        out[k] = 1e30f;
       }
       if (!cplx) {
         rffti(N, wrk);
@@ -150,7 +150,7 @@ void pffft_validate_N(int N, int cplx) {
 
     }
 
-    for (k = 0; k < Nfloat; ++k) ref_max = MAX_OF(ref_max, fabs(ref[k]));
+    for (k = 0; k < Nfloat; ++k) ref_max = MAX_OF(ref_max, fabsf(ref[k]));
 
       
     // pass 0 : non canonical ordering of transform coefficients  
@@ -234,7 +234,7 @@ void pffft_validate_N(int N, int cplx) {
       }
       
       for (k=0; k < Nfloat; ++k) {
-        float d = fabs(tmp[k] - tmp2[k]), e = fabs(tmp[k]);
+        float d = fabsf(tmp[k] - tmp2[k]), e = fabsf(tmp[k]);
         if (d > conv_err) conv_err = d;
         if (e > conv_max) conv_max = e;
       }
@@ -256,7 +256,7 @@ void pffft_validate_N(int N, int cplx) {
 }
 
 void pffft_validate(int cplx) {
-  static int Ntest[] = { 16, 32, 64, 96, 128, 160, 192, 256, 288, 384, 5*96, 512, 576, 5*128, 800, 864, 1024, 2048, 2592, 4000, 4096, 12000, 36864, 0 };
+  static int Ntest[] = { 16, 32, 64, 96, 128, 160, 192, 256, 288, 384, 5*96, 512, 576, 5*128, 800, 864, 1024, 2048, 2592, 4000, 4096, 12000, 1024*3*5, 36864, 0 };
 #ifdef TEST_LARGE_FFTS
   static int Ntest_large[] = { 4000000, 7558272, 1600000, 20000000, 47185920, 2<<24, 2<<25, 0};
 #endif
@@ -277,8 +277,8 @@ void pffft_validate(int cplx) {
 
 int array_output_format = 1;
 
-void show_output(const char *name, int N, int cplx, float flops, float t0, float t1, int max_iter) {
-  float mflops = flops/1e6/(t1 - t0 + 1e-16);
+void show_output(const char *name, int N, int cplx, double flops, double t0, double t1, int max_iter) {
+  double mflops = flops/1e6/(t1 - t0 + 1e-16);
   if (array_output_format) {
     if (flops != -1) {
       printf("|%9.0f   ", mflops);
@@ -293,7 +293,7 @@ void show_output(const char *name, int N, int cplx, float flops, float t0, float
 
 void benchmark_ffts(int N, int cplx) {
   int Nfloat = (cplx ? N*2 : N);
-  int Nbytes = Nfloat * sizeof(float);
+  size_t Nbytes = (size_t)Nfloat * sizeof(float);
   float *X = pffft_aligned_malloc(Nbytes), *Y = pffft_aligned_malloc(Nbytes), *Z = pffft_aligned_malloc(Nbytes);
 
   double t0, t1, flops;
@@ -334,7 +334,7 @@ void benchmark_ffts(int N, int cplx) {
   }
 
 #ifdef HAVE_VECLIB
-  int log2N = (int)(log(N)/log(2) + 0.5f);
+  size_t log2N = (size_t)(log(N)/log(2) + 0.5f);
   if (N == (1<<log2N)) {
     FFTSetup setup;
 
@@ -389,10 +389,10 @@ void benchmark_ffts(int N, int cplx) {
 #ifdef HAVE_FFTW
   {
     fftwf_plan planf, planb;
-    fftw_complex *in = (fftw_complex*) fftwf_malloc(sizeof(fftw_complex) * N);
-    fftw_complex *out = (fftw_complex*) fftwf_malloc(sizeof(fftw_complex) * N);
-    memset(in, 0, sizeof(fftw_complex) * N);
-    int flags = (N < 40000 ? FFTW_MEASURE : FFTW_ESTIMATE);  // measure takes a lot of time on largest ffts
+    fftw_complex *in = (fftw_complex*) fftwf_malloc(sizeof(fftw_complex) * (size_t)N);
+    fftw_complex *out = (fftw_complex*) fftwf_malloc(sizeof(fftw_complex) * (size_t)N);
+    memset(in, 0, sizeof(fftw_complex) * (size_t)N);
+    unsigned flags = (N < 40000 ? FFTW_MEASURE : FFTW_ESTIMATE);  // measure takes a lot of time on largest ffts
     //int flags = FFTW_ESTIMATE;
     if (cplx) {
       planf = fftwf_plan_dft_1d(N, (fftwf_complex*)in, (fftwf_complex*)out, FFTW_FORWARD, flags);
@@ -445,11 +445,11 @@ void benchmark_ffts(int N, int cplx) {
 }
 
 #ifndef PFFFT_SIMD_DISABLE
-void validate_pffft_simd(); // a small function inside pffft.c that will detect compiler bugs with respect to simd instruction 
+void validate_pffft_simd(void); // a small function inside pffft.c that will detect compiler bugs with respect to simd instruction
 #endif
 
 int main(int argc, char **argv) {
-  int Nvalues[] = { 64, 96, 128, 160, 192, 256, 384, 5*96, 512, 5*128, 3*256, 800, 1024, 2048, 2400, 4096, 8192, 9*1024, 16384, 32768, 256*1024, 1024*1024, 2<<24, 2<<25, -1 };
+  int Nvalues[] = { 64, 96, 128, 160, 192, 256, 384, 5*96, 512, 5*128, 3*256, 800, 1024, 2048, 2400, 4096, 8192, 9*1024, 1024*3*5, 16384, 32768, 256*1024, 1024*1024, 2<<24, 2<<25, -1 };
   int Nmax = 1014*1024;
   int i;
 
